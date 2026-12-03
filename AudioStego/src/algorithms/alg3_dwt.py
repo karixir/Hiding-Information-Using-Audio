@@ -1,18 +1,33 @@
 from __future__ import annotations
 
+import argparse
 import math
 import operator
 import struct
+import sys
 from pathlib import Path
 from typing import TypeAlias
 
 import numpy as np
 import pywt
-import soundfile as sf
 from PIL import Image
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey, RSAPublicKey
+
+if __package__ in (None, ""):
+    file_path = Path(__file__).resolve()
+    project_root = file_path.parents[3]
+    src_root = file_path.parents[1]
+    for candidate in (project_root, src_root):
+        candidate_str = str(candidate)
+        if candidate_str not in sys.path:
+            sys.path.insert(0, candidate_str)
+
+try:
+    from AudioStego.src.core.audio_utils import load_audio, save_audio
+except ImportError:  # pragma: no cover
+    from core.audio_utils import load_audio, save_audio
 
 RsaKey: TypeAlias = RSAPublicKey | RSAPrivateKey | bytes | bytearray | str | Path
 _HEADER_BITS = 32
@@ -108,11 +123,9 @@ class DwtRsaAudioStego:
         path = Path(file_path)
         if not path.is_file():
             raise FileNotFoundError(f"Nie znaleziono pliku audio: {path}")
-        samples, sample_rate = sf.read(path, dtype="float64", always_2d=False)
+        samples, sample_rate = load_audio(path)
         if samples.size == 0:
             raise ValueError("Plik audio nie zawiera próbek.")
-        if samples.ndim == 2:
-            samples = np.mean(samples, axis=1)
         if samples.ndim != 1 or not np.all(np.isfinite(samples)):
             raise ValueError("Audio musi zawierać skończone próbki mono lub stereo.")
         return np.asarray(samples, dtype=np.float64), int(sample_rate)
@@ -133,11 +146,11 @@ class DwtRsaAudioStego:
     def _encode_bits(
         bits: np.ndarray,
         details: np.ndarray,
-        indices: np.ndarray,
+        indices: np.ndarray, # Lista numerów indeksów współczynników DWT, w których osadzamy bity.
         threshold: float,
         margin: float,
     ) -> None:
-        magnitudes = np.abs(details[indices])
+        magnitudes = np.abs(details[indices]) # Wyciąga z tablicy tylko te miejsca gdzie będą chowane dane
         zeros_to_change = indices[(bits < 0.5) & (magnitudes >= threshold)]
         ones_to_change = indices[(bits >= 0.5) & (magnitudes < threshold)]
         details[zeros_to_change] = (
@@ -149,7 +162,7 @@ class DwtRsaAudioStego:
             * (threshold + margin)
         )
 
-    @staticmethod
+    @staticmethod # sprawdza wskazane miejsca w detalach, progo threshold zwraca 1 lub 0
     def _read_bits(details: np.ndarray, indices: np.ndarray, threshold: float) -> np.ndarray:
         return (np.abs(details[indices]) >= threshold).astype(np.uint8)
 
@@ -221,7 +234,7 @@ class DwtRsaAudioStego:
         stego = pywt.idwt(approximation, detail, "haar", mode="symmetric")[: cover.size]
         out_path = Path(output_path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(out_path, stego.astype(np.float32), sample_rate, subtype="FLOAT")
+        save_audio(out_path, stego, sample_rate, subtype="FLOAT")
         return {
             "output": str(out_path),
             "sample_rate": sample_rate,
@@ -302,3 +315,89 @@ class DwtRsaAudioStego:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         Image.fromarray(recovered, mode="L").save(out_path)
         return recovered
+
+
+def _default_output_path(cover_audio_path: str | Path) -> Path:
+    cover = Path(cover_audio_path)
+    return cover.with_name(f"{cover.stem}_dwt.wav")
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description="Hide or extract an RSA-encrypted image using Haar-DWT audio steganography."
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    keygen_parser = commands.add_parser(
+        "keygen", help="Generate an RSA public/private key pair."
+    )
+    keygen_parser.add_argument("--private-key", required=True, help="Output private PEM path.")
+    keygen_parser.add_argument("--public-key", required=True, help="Output public PEM path.")
+    keygen_parser.add_argument("--key-size", type=int, default=2048)
+
+    embed_parser = commands.add_parser("embed", help="Hide an image in a cover WAV.")
+    embed_parser.add_argument("-c", "--cover-audio", required=True)
+    embed_parser.add_argument("-i", "--secret-image", required=True)
+    embed_parser.add_argument("-k", "--public-key", required=True)
+    embed_parser.add_argument("-o", "--output-path")
+    embed_parser.add_argument("--seed", type=int, default=0)
+    embed_parser.add_argument("--threshold-ratio", type=float, default=0.01)
+
+    extract_parser = commands.add_parser("extract", help="Recover an image from a DWT WAV.")
+    extract_parser.add_argument("-s", "--stego-audio", required=True)
+    extract_parser.add_argument("-k", "--private-key", required=True)
+    extract_parser.add_argument("-o", "--output-image", required=True)
+    extract_parser.add_argument("--seed", type=int, default=0)
+    extract_parser.add_argument("--threshold-ratio", type=float, default=0.01)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "keygen":
+            private_path = Path(args.private_key)
+            public_path = Path(args.public_key)
+            if private_path.resolve() == public_path.resolve():
+                raise ValueError("Ścieżki klucza publicznego i prywatnego muszą być różne.")
+            private_pem, public_pem = DwtRsaAudioStego.generate_rsa_key_pair(
+                args.key_size
+            )
+            private_path.parent.mkdir(parents=True, exist_ok=True)
+            public_path.parent.mkdir(parents=True, exist_ok=True)
+            private_path.write_bytes(private_pem)
+            public_path.write_bytes(public_pem)
+            print(f"Zapisano klucz prywatny: {private_path}")
+            print(f"Zapisano klucz publiczny: {public_path}")
+        elif args.command == "embed":
+            output_path = (
+                Path(args.output_path)
+                if args.output_path
+                else _default_output_path(args.cover_audio)
+            )
+            result = DwtRsaAudioStego.embed_image_into_audio(
+                args.cover_audio,
+                args.secret_image,
+                output_path,
+                args.public_key,
+                seed=args.seed,
+                threshold_ratio=args.threshold_ratio,
+            )
+            print(f"Ukryto obraz {result['image_shape']} w pliku: {result['output']}")
+        else:
+            recovered = DwtRsaAudioStego.extract_image_from_audio(
+                args.stego_audio,
+                args.output_image,
+                args.private_key,
+                seed=args.seed,
+                threshold_ratio=args.threshold_ratio,
+            )
+            print(f"Odzyskano obraz {recovered.shape}: {args.output_image}")
+    except (OSError, ValueError, TypeError) as exc:
+        parser.exit(2, f"{parser.prog}: error: {exc}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -38,6 +38,31 @@ Uwaga: na ten etap rozwoju projektu moduły algorytmów są używane osobno.
 
 ## Jak używać alg1_lsb.py
 
+Algorytm LSB ukrywa tekst UTF-8 w najmłodszym bicie kolejnych próbek pliku WAV
+16-bit PCM. Obsługuje audio mono i wielokanałowe; pojemność zależy od liczby
+próbek i kanałów. Uruchamiaj polecenia z katalogu głównego repozytorium.
+
+### 1. Ukrywanie tekstu
+
+```bash
+python AudioStego/src/algorithms/alg1_lsb.py embed \
+  -c AudioStego/assets/audio/Judas.wav \
+  -m "Tajna wiadomość" \
+  -o results/judas_lsb.wav
+```
+
+Jeśli pominięto `-o`, plik wynikowy zostanie zapisany obok cover jako
+`<nazwa>_lsb.wav`.
+
+### 2. Odczytywanie tekstu
+
+```bash
+python AudioStego/src/algorithms/alg1_lsb.py extract \
+  -s results/judas_lsb.wav
+```
+
+Tekst można też zapisać do pliku UTF-8, podając `-o results/message.txt`.
+Szczegóły opcji wyświetla `python AudioStego/src/algorithms/alg1_lsb.py --help`.
 
 ## Jak używać alg2_chmap.py
 
@@ -105,6 +130,52 @@ python AudioStego/src/algorithms/alg2_chmap.py decrypt \
 - `arnold` — transformacja Arnolda,
 - `baker` — mapa Baker,
 - `hybrid` — łączenie Arnold + Baker.
+
+## Jak używać alg3_dwt.py
+
+Algorytm ukrywa obraz w WAV, wykorzystując jednoprzemianowy Haar DWT,
+pseudolosową kolejność współczynników szczegółów i RSA-OAEP-SHA256. Najpierw
+wygeneruj parę kluczy; klucz prywatny jest niezaszyfrowany, więc przechowuj go
+bezpiecznie i nie udostępniaj. Uruchamiaj polecenia z katalogu głównego repozytorium.
+
+### 1. Generowanie kluczy RSA
+
+```bash
+python AudioStego/src/algorithms/alg3_dwt.py keygen \
+  --private-key results/dwt_private.pem \
+  --public-key results/dwt_public.pem
+```
+
+### 2. Ukrywanie obrazu
+
+```bash
+python AudioStego/src/algorithms/alg3_dwt.py embed \
+  -c AudioStego/assets/audio/NoChurchInTheWild.wav \
+  -i AudioStego/assets/img/goat.png \
+  -k results/dwt_public.pem \
+  -o results/dwt_stego.wav \
+  --seed 37 \
+  --threshold-ratio 0.01
+```
+
+Jeśli pominięto `-o`, plik wynikowy zostanie zapisany obok cover jako
+`<nazwa>_dwt.wav`.
+
+### 3. Odzyskiwanie obrazu
+
+```bash
+python AudioStego/src/algorithms/alg3_dwt.py extract \
+  -s results/dwt_stego.wav \
+  -k results/dwt_private.pem \
+  -o results/dwt_recovered.png \
+  --seed 37 \
+  --threshold-ratio 0.01
+```
+
+Przy ekstrakcji użyj klucza prywatnego z tej samej pary oraz identycznych
+wartości `--seed` i `--threshold-ratio` jak przy osadzaniu. Domyślna wartość
+progu to `0.01`; dostępne opcje opisują polecenia `keygen --help`, `embed --help`
+i `extract --help`. Algorytm wymaga pakietu `cryptography` z `requirements.txt`.
 
 ## Jak używać alg4_phase.py
 
@@ -200,7 +271,7 @@ python AudioStego/src/algorithms/alg5_stegibiza.py extract \
 
 ### Audio wejściowe i wyjściowe
 
-- `*.wav` — jedyny wspierany format pliku cover/stego w tej wersji projektu. Kod wczytuje i zapisuje pliki audio przez `soundfile` w formacie WAV 16-bit PCM.
+- `*.wav` — jedyny wspierany format pliku cover/stego w tej wersji projektu. Algorytm LSB wymaga 16-bit PCM; DWT zapisuje plik stego jako WAV float32. Pozostałe algorytmy mogą mieć własne ograniczenia formatu.
 - `*.wav` jest również używany jako format wyjściowy dla pliku stego generowanego przez `alg2_chmap.py`.
 
 ### Obraz wyjściowy odzyskany
