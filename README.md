@@ -17,6 +17,7 @@ Hiding-Information-Using-Audio/
     │   │   ├── alg3_dwt.py
     │   │   ├── alg4_phase.py
     │   │   ├── alg5_stegibiza.py
+    │   │   ├── alg6_spectr.py
     │   │   ├── alg6_hybrid.py
     │   │   └── chaotic_maps.py
     │   ├── core/
@@ -263,6 +264,58 @@ python AudioStego/src/algorithms/alg5_stegibiza.py extract \
   --phi 1
 ```
 
+## Jak używać alg6_spectr.py (SpectroArt)
+
+SpectroArt zamienia tekst lub logo na bitmapę i dodaje energię tylko w pikselach
+obrazu, w paśmie 16–19 kHz spektrogramu STFT. Faza pozostaje niezmieniona.
+Domyślnie algorytm używa okna 2048 próbek, nakładania 1536 próbek i zapisuje WAV
+float32. Zalecany jest nieskompresowany plik WAV o częstotliwości próbkowania
+44,1 kHz lub wyższej. Dla krótkich nagrań albo innego pasma zmień odpowiednio
+parametry STFT i częstotliwości.
+
+### 1. Ukrywanie tekstu i zapis podglądu spektrogramu
+
+```bash
+python AudioStego/src/algorithms/alg6_spectr.py embed \
+  -c AudioStego/assets/audio/NoChurchInTheWild.wav \
+  -m "AGH 2026" \
+  -o results/spectroart.wav \
+  --spectrogram-output results/spectroart.png
+```
+
+Wynikowy PNG przedstawia pasmo 16–19 kHz, z czasem na osi poziomej i wyższymi
+częstotliwościami u góry. Obraz można też wygenerować osobno:
+
+```bash
+python AudioStego/src/algorithms/alg6_spectr.py spectrogram \
+  -a results/spectroart.wav \
+  -o results/spectroart.png
+```
+
+Można zamiast tekstu wtopić monochromatyczne logo, podając `-i logo.png`
+zamiast `-m "AGH 2026"`. Tekst o niestandardowych znakach może wymagać czcionki
+TrueType, którą wskazuje się opcją `--font path/to/font.ttf`. Jeśli pominięto
+`-o`, plik audio otrzyma nazwę `<nazwa>_spectroart.wav` obok pliku cover.
+
+### 2. Automatyczne wyodrębnienie maski
+
+```bash
+python AudioStego/src/algorithms/alg6_spectr.py extract \
+  -s results/spectroart.wav \
+  -c AudioStego/assets/audio/NoChurchInTheWild.wav \
+  -o results/spectroart_recovered.png
+```
+
+Podanie oryginalnego pliku przez `-c` pozwala porównać spektrogramy i daje
+czytelniejszą maskę. Bez cover algorytm używa progowania amplitudy, więc
+naturalna energia wysokich częstotliwości może też pojawić się na obrazie.
+Parametry `--frequency-min`, `--frequency-max`, `--nperseg` i `--noverlap`
+muszą być takie same przy osadzaniu, podglądzie i ekstrakcji. Siłę osadzania
+zmienia `--strength-ratio` (domyślnie `0.01`); dla ekstrakcji z cover próg
+ustawia `--threshold-ratio` (domyślnie `0.005`). Maskę PNG można otworzyć w
+dowolnej przeglądarce obrazów; polecenia `embed --help`, `extract --help` i
+`spectrogram --help` pokazują pełną listę opcji.
+
 ## Obsługiwane rozszerzenia plików
 
 ### Obrazy wejściowe
@@ -271,7 +324,7 @@ python AudioStego/src/algorithms/alg5_stegibiza.py extract \
 
 ### Audio wejściowe i wyjściowe
 
-- `*.wav` — jedyny wspierany format pliku cover/stego w tej wersji projektu. Algorytm LSB wymaga 16-bit PCM; DWT zapisuje plik stego jako WAV float32. Pozostałe algorytmy mogą mieć własne ograniczenia formatu.
+- `*.wav` — jedyny wspierany format pliku cover/stego w tej wersji projektu. Algorytm LSB wymaga 16-bit PCM; DWT i SpectroArt zapisują plik stego jako WAV float32. Pozostałe algorytmy mogą mieć własne ograniczenia formatu.
 - `*.wav` jest również używany jako format wyjściowy dla pliku stego generowanego przez `alg2_chmap.py`.
 
 ### Obraz wyjściowy odzyskany
