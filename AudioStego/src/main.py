@@ -1,9 +1,17 @@
-"""Placeholder for a future CLI entry point.
+import sys
+from pathlib import Path
 
-The active algorithm modules are designed to be imported and used directly from Python,
-without relying on this file. The real runtime logic lives in the algorithm modules,
-for example in AudioStego.src.algorithms.alg2_chmap.
-"""
+# Dodajemy folder 'src' do sys.path, aby importy działały bezproblemowo
+src_dir = Path(__file__).resolve().parent
+if str(src_dir) not in sys.path:
+    sys.path.insert(0, str(src_dir))
 
-# This file is intentionally left empty for now. Add future CLI orchestration here when
-# the project reaches the stage where a single main entry point is needed again.
+from gui.app import AudioStegoApp
+
+def main():
+    print("[*] Uruchamianie aplikacji AudioStego...")
+    app = AudioStegoApp()
+    app.mainloop()
+
+if __name__ == "__main__":
+    main()
